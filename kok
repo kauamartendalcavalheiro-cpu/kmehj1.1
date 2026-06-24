@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <title>Speedy vs Strongest - p5.js</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+  <style>
+    body { margin: 0; background: #ffffff; display: flex; justify-content: center; align-items: center; height: 100vh; }
+    canvas { border: 6px solid #222222; border-radius: 12px; box-shadow: 0 0 30px rgba(0,0,0,0.2); }
+  </style>
+</head>
+<body>
+
+<script>
+// ==================== VARIÁVEIS GLOBAIS ====================
+let speedy, strongest;
+let daggers = [];
+let rocks = [];
+let gameOver = false;
+let winner = null;
+let timeStopped = false;
+let timeStopEnd = 0;
+let lastTimeStop = 0;
+let lastSpeedyAttack = 0;
+let lastStrongestAttack = 0;
+let grabbing = false;
+let grabTime = 0;
+
+const BOUNDS = { x: 50, y: 50, width: 700, height: 500 };
+
+// ==================== SETUP ====================
+function setup() {
+  createCanvas(800, 600);
+  
+  speedy = new Ball(200, 300, '#1a1a1a', 'SPEEDY', 200, 350, 20);
+  strongest = new Ball(600, 300, '#555555', 'STRONGEST', 75, 500, 45);
+  
+  lastTimeStop = millis();
+  lastSpeedyAttack = millis();
+  lastStrongestAttack = millis();
+}
+
+// ==================== CLASSE BALL ====================
+class Ball {
+  constructor(x, y, color, name, speed, maxHealth, damage) {
+    this.x = x; this.y = y; this.radius = 48;
+    this.color = color; this.name = name;
+    this.baseSpeed = speed;
+    this.vx = (random() - 0.5) * this.baseSpeed * 0.35;
+    this.vy = (random() - 0.5) * this.baseSpeed * 0.35;
+    this.health = maxHealth; this.maxHealth = maxHealth; this.damage = damage;
+    this.trail = []; this.isGrabbing = false; this.hitFlash = 0;
+  }
+
+  update() {
+    if (this.isGrabbing || gameOver) return;
+    if (timeStopped && this.name === 'STRONGEST') return;
+
+    this.x += this.vx; this.y += this.vy;
+
+    if (this.x - this.radius < BOUNDS.x) { this.x = BOUNDS.x + this.radius; this.vx *= -1; }
+    if (this.x + this.radius > BOUNDS.x + BOUNDS.width) { this.x = BOUNDS.x + BOUNDS.width - this.radius; this.vx *= -1; }
+    if (this.y - this.radius < BOUNDS.y) { this.y = BOUNDS.y + this.radius; this.vy *= -1; }
+    if (this.y + this.radius > BOUNDS.y + BOUNDS.height) { this.y = BOUNDS.y + BOUNDS.height - this.radius; this.vy *= -1; }
+
+    this.trail.push({x: this.x, y: this.y});
+    if (this.trail.length > 25) this.trail.shift();
+  }
+
+  draw() {
+    // Trail
+    for (let i = 0; i < this.trail.length; i++) {
+      const alpha = (i / this.trail.length) * 0.55;
+      fill(this.name === 'SPEEDY' ? `rgba(30,30,30,${alpha})` : `rgba(80,80,80,${alpha})`);
+      noStroke();
+      circle(this.trail[i].x, this.trail[i].y, this.radius * (i / this.trail.length) * 0.85);
+    }
+
+    const color = this.hitFlash > 0 ? '#444' : this.color;
+    if (this.hitFlash > 0) this.hitFlash--;
+
+    drawingContext.shadowBlur = 25;
+    drawingContext.shadowColor = color;
+    fill(color);
+    circle(this.x, this.y, this.radius);
+    drawingContext.shadowBlur = 0;
+
+    // Barra de vida
+    const barWidth = 100;
+    const healthPercent = this.health / this.maxHealth;
+    fill('#00000099');
+    rect(this.x - barWidth/2, this.y + this.radius + 15, barWidth, 12);
+    fill(healthPercent > 0.4 ? '#00cc00' : '#ff0000');
+    rect(this.x - barWidth/2, this.y + this.radius + 15, barWidth * healthPercent, 12);
+    stroke('#222'); strokeWeight(2);
+    noFill();
+    rect(this.x - barWidth/2, this.y + this.radius + 15, barWidth, 12);
+  }
+
+  takeDamage(amount) {
+    this.health -= amount;
+    this.hitFlash = 8;
+    if (this.health < 0) this.health = 0;
+  }
+}
+
+// ==================== DAGGER (Espada Roxa) ====================
+class Dagger {
+  constructor(x, y, targetX, targetY) {
+    this.x = x; this.y = y;
+    this.targetX = targetX; this.targetY = targetY;
+    this.launched = false;
+  }
+  update() {
+    if (!this.launched) return;
+    const dx = this.targetX - this.x;
+    const dy = this.targetY - this.y;
+    const dist = dist(this.x, this.y, this.targetX, this.targetY);
+    if (dist > 6) {
+      this.x += (dx / dist) * 28;
+      this.y += (dy / dist) * 28;
+    }
+  }
+  draw() {
+    push();
+    translate(this.x, this.y);
+    const angle = atan2(this.targetY - this.y, this.targetX - this.x);
+    rotate(angle);
+
+    // Espada Roxa
+    fill('#8b00ff');
+    rect(-26, -5, 52, 10);
+    fill('#b14dff');
+    rect(-23, -3, 46, 6);
+    fill('#ffffff');
+    rect(-15, -2, 12, 4);
+
+    fill('#ffd700');
+    rect(-9, -12, 14, 24);
+
+    fill('#4a2c0b');
+    rect(-26, -7, 18, 14);
+
+    pop();
+  }
+}
+
+// ==================== DRAW ====================
+function draw() {
+  background(255);
+
+  // Borda da arena
+  stroke('#222222');
+  strokeWeight(14);
+  noFill();
+  rect(BOUNDS.x, BOUNDS.y, BOUNDS.width, BOUNDS.height);
+
+  const now = millis();
+
+  if (!gameOver) {
+    // Time Stop + Lançamento de Espadas
+    if (now - lastTimeStop > 3000 && !timeStopped && !grabbing) {
+      timeStopped = true;
+      timeStopEnd = now + 3000;
+      lastTimeStop = now;
+      daggers = [];
+
+      let count = 0;
+      const interval = setInterval(() => {
+        if (!timeStopped) { clearInterval(interval); return; }
+        const spreadX = (random() - 0.5) * 220;
+        const spreadY = (random() - 0.5) * 180;
+        daggers.push(new Dagger(speedy.x, speedy.y, strongest.x + spreadX, strongest.y + spreadY));
+        count++;
+        if (count >= 35) clearInterval(interval);
+      }, 85);
+    }
+
+    if (timeStopped && now >= timeStopEnd) {
+      timeStopped = false;
+      daggers.forEach(d => d.launched = true);
+    }
+
+    // Ataque Slam
+    if (now - lastSpeedyAttack > 1000 && !grabbing && !timeStopped) {
+      grabbing = true;
+      grabTime = now;
+      speedy.isGrabbing = true;
+      lastSpeedyAttack = now;
+    }
+
+    if (grabbing) {
+      const dx = strongest.x - speedy.x;
+      const dy = strongest.y - speedy.y;
+      const dist = dist(speedy.x, speedy.y, strongest.x, strongest.y);
+      if (dist > 8) {
+        speedy.x += (dx / dist) * 22;
+        speedy.y += (dy / dist) * 22;
+      } else if (now - grabTime > 650) {
+        const wallX = random() > 0.5 ? BOUNDS.x + 40 : BOUNDS.x + BOUNDS.width - 40;
+        const wallY = BOUNDS.y + 60 + random(BOUNDS.height - 120);
+        strongest.x = wallX; strongest.y = wallY;
+        strongest.takeDamage(speedy.damage);
+        grabbing = false;
+        speedy.isGrabbing = false;
+      }
+    }
+
+    // Atualizar facas
+    for (let i = daggers.length - 1; i >= 0; i--) {
+      daggers[i].update();
+      daggers[i].draw();
+      if (daggers[i].launched) {
+        if (dist(daggers[i].x, daggers[i].y, strongest.x, strongest.y) < 40) {
+          strongest.takeDamage(3);
+          daggers.splice(i, 1);
+        }
+      }
+    }
+
+    speedy.update();
+    strongest.update();
+  }
+
+  // Desenhar bolas (sempre)
+  speedy.draw();
+  strongest.draw();
+}
+</script>
+</body>
+</html>
